@@ -1,0 +1,20 @@
+const inr = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+
+export const formatINR = (n) => inr.format(n);
+
+export const firstName = (name) => (name || "").trim().split(/\s+/)[0] || "there";
+
+export const initials = (name, email) => {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length) return parts.slice(0, 2).map((p) => p[0].toUpperCase()).join("");
+  return (email || "?")[0].toUpperCase();
+};
+
+export function listToSentence(items) {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
