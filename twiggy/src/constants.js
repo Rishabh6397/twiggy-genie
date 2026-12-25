@@ -36,3 +36,31 @@ export function starterPrompts(diet) {
   if (diet === "jain") base[1] = "A light Jain lunch";
   return base;
 }
+
+// Cuisine look: an emoji and a hue for the plate behind each dish.
+export const CUISINE_LOOK = {
+  "South Indian": { emoji: "🥞", hue: "#f2a33a" },
+  Chinese: { emoji: "🥡", hue: "#e4572e" },
+  "Street Food": { emoji: "🌯", hue: "#f29e4c" },
+  Healthy: { emoji: "🥗", hue: "#5bc47a" },
+  "North Indian": { emoji: "🍛", hue: "#d9772b" },
+  Seafood: { emoji: "🦐", hue: "#4fa3d1" },
+  Biryani: { emoji: "🍚", hue: "#e0b34a" },
+  Desserts: { emoji: "🍰", hue: "#e86fa0" },
+};
+export const cuisineLook = (c) => CUISINE_LOOK[c] ?? { emoji: "🍽️", hue: "#9b8cc0" };
+
+export const SORTS = [
+  { value: "relevance", label: "Best match" },
+  { value: "rating", label: "Top rated" },
+  { value: "price_asc", label: "Price: low to high" },
+  { value: "eta", label: "Fastest" },
+];
+
+export function mealName(date) {
+  const h = date.getHours();
+  if (h < 11) return "breakfast";
+  if (h < 16) return "lunch";
+  if (h < 19) return "a snack";
+  return "dinner";
+}

@@ -26,14 +26,17 @@ export const tokenStore = {
 };
 
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, detail) {
     super(message);
     this.status = status;
+    this.code = detail && typeof detail === "object" && !Array.isArray(detail) ? detail.code : undefined;
+    this.detail = detail;
   }
 }
 
 function messageFrom(detail, status) {
   if (typeof detail === "string") return detail;
+  if (detail && typeof detail === "object" && !Array.isArray(detail) && detail.message) return detail.message;
   if (Array.isArray(detail) && detail.length) {
     const d = detail[0];
     const field = Array.isArray(d.loc) ? d.loc.filter((p) => p !== "body").join(" ") : "";
@@ -65,8 +68,15 @@ async function request(path, { method = "GET", body } = {}) {
   } catch {
     /* empty or non-JSON body */
   }
-  if (!res.ok) throw new ApiError(messageFrom(data?.detail, res.status), res.status);
+  if (!res.ok) throw new ApiError(messageFrom(data?.detail, res.status), res.status, data?.detail);
   return data;
+}
+
+function qs(params = {}) {
+  const parts = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+  return parts.length ? `?${parts.join("&")}` : "";
 }
 
 export const api = {
@@ -75,4 +85,27 @@ export const api = {
     request("/api/auth/login", { method: "POST", body: { email, password } }),
   me: () => request("/api/me"),
   updateProfile: (fields) => request("/api/me/profile", { method: "PUT", body: fields }),
+
+  cuisines: () => request("/api/cuisines"),
+  dishes: (params) => request(`/api/dishes${qs(params)}`),
+  restaurants: (params) => request(`/api/restaurants${qs(params)}`),
+  menu: (id) => request(`/api/restaurants/${id}/menu`),
+
+  cart: () => request("/api/cart"),
+  addToCart: (dishId, qty = 1, replace = false) =>
+    request("/api/cart/items", { method: "POST", body: { dish_id: dishId, qty, replace } }),
+  setQty: (dishId, qty) =>
+    request(`/api/cart/items/${dishId}`, { method: "PATCH", body: { qty } }),
+  clearCart: () => request("/api/cart", { method: "DELETE" }),
+
+  preview: () => request("/api/orders/preview", { method: "POST" }),
+  place: (confirmationId, acknowledge = false) =>
+    request("/api/orders", {
+      method: "POST",
+      body: { confirmation_id: confirmationId, acknowledge_warnings: acknowledge },
+    }),
+  orders: () => request("/api/orders"),
+  cancelOrder: (id) => request(`/api/orders/${id}/cancel`, { method: "POST" }),
+
+  genie: (message) => request("/api/genie/chat", { method: "POST", body: { message } }),
 };

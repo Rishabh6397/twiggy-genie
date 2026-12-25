@@ -1,15 +1,18 @@
 import { allergenLabel, dietInfo } from "../constants.js";
 import { formatINR } from "../format.js";
-import { BanIcon } from "./Icons.jsx";
+import { BanIcon, ShieldIcon } from "./Icons.jsx";
 import VegMark from "./VegMark.jsx";
 
 export default function RulesBar({ user, onEdit }) {
   const diet = dietInfo(user.diet);
   return (
-    <section className="rules" aria-label="Rules Genie follows for you">
+    <section className="rules" aria-label="Rules enforced for you">
+      <span className="rules-label">
+        <ShieldIcon width={16} height={16} /> Checked on every dish
+      </span>
       <div className="rules-chips">
         <span className="rule">
-          <VegMark type={diet.mark} size={15} decorative />
+          <VegMark type={diet.mark} size={14} decorative />
           {diet.label}
         </span>
         {user.allergens.length === 0 ? (
@@ -17,7 +20,7 @@ export default function RulesBar({ user, onEdit }) {
         ) : (
           user.allergens.map((a) => (
             <span key={a} className="rule rule-warn">
-              <BanIcon width={15} height={15} />
+              <BanIcon width={14} height={14} />
               {allergenLabel(a)}
             </span>
           ))
@@ -25,7 +28,7 @@ export default function RulesBar({ user, onEdit }) {
         <span className="rule">{formatINR(user.budget)} budget</span>
       </div>
       <button type="button" className="link-btn" onClick={onEdit}>
-        Edit rules
+        Edit
       </button>
     </section>
   );
