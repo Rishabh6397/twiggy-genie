@@ -3,6 +3,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.deps import get_current_user
@@ -29,16 +30,19 @@ def user_out(u: User) -> dict:
 
 @router.post("/api/auth/signup")
 def signup(body: SignupIn, db: Session = Depends(get_db)):
-    email = body.email.strip().lower()
-    if db.scalar(select(User).where(User.email == email)):
+    if db.scalar(select(User).where(User.email == body.email)):
         raise HTTPException(409, "Email already registered")
     user = User(
-        email=email,
+        email=body.email,
         password_hash=hash_password(body.password),
         **body.model_dump(exclude={"email", "password"}),
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # two signups with the same email at the same moment
+        db.rollback()
+        raise HTTPException(409, "Email already registered")
     db.refresh(user)
     return {"token": create_token(user.id), "user": user_out(user)}
 
@@ -62,7 +66,9 @@ def update_profile(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    for key, value in body.model_dump().items():
+    # Only fields the client actually sent are changed, so a partial update
+    # can never silently wipe the user's allergens.
+    for key, value in body.model_dump(exclude_unset=True).items():
         setattr(user, key, value)
     db.commit()
     db.refresh(user)

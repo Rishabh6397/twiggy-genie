@@ -11,7 +11,10 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, hashed: str) -> bool:
-    return bcrypt.checkpw(password.encode(), hashed.encode())
+    raw = password.encode()
+    if len(raw) > 72:  # bcrypt limit; such a password can never have been stored
+        return False
+    return bcrypt.checkpw(raw, hashed.encode())
 
 
 def create_token(user_id: int) -> str:
