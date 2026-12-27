@@ -17,7 +17,7 @@
 @keyframes bounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.5; } 30% { transform: translateY(-4px); opacity: 1; } }
 
 .gdishes { list-style: none; padding: 0; display: grid; gap: 8px; width: 100%; }
-.gdish { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; background: var(--card); border: 1px solid var(--line-soft); border-radius: 14px; }
+.gdish { display: grid; grid-template-columns: 48px auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; background: var(--card); border: 1px solid var(--line-soft); border-radius: 14px; }
 .gdish-info { display: grid; min-width: 0; }
 .gdish-name { font-weight: 700; line-height: 1.25; }
 .gdish-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; color: var(--muted); font-size: 0.82rem; }
@@ -90,3 +90,6 @@
 .review-meta { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .expiry { color: var(--muted); font-size: 0.88rem; }
 .expiry.is-bad { color: var(--danger-ink); }
+
+.gthumb { width: 48px; height: 48px; border-radius: 50%; overflow: hidden; background: var(--card-2); }
+.gthumb .photo-emoji { font-size: 1.4rem; }

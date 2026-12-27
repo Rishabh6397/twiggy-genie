@@ -1,5 +1,6 @@
 import { cuisineLook } from "../constants.js";
 import { formatINR } from "../format.js";
+import DishImage from "./DishImage.jsx";
 import { ClockIcon, StarIcon } from "./Icons.jsx";
 import QtyControl from "./QtyControl.jsx";
 import Spice from "./Spice.jsx";
@@ -12,8 +13,8 @@ export default function DishCard({ dish, onOpenRestaurant }) {
 
   return (
     <article className={`dish${blockedReason || closed ? " is-blocked" : ""}`} style={{ "--hue": look.hue }}>
-      <div className="plate" aria-hidden="true">
-        <span>{look.emoji}</span>
+      <div className="plate">
+        <DishImage name={dish.name} id={dish.id} emoji={look.emoji} />
       </div>
       <div className="dish-body">
         <div className="dish-title">

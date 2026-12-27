@@ -30,6 +30,10 @@ export default function BrowsePage({ user, onEditRules, onAskGenie }) {
     () => api.restaurants({ q, cuisine, sort: "rating" }),
   );
 
+  const noCuisines = Array.isArray(cuisines.data) && cuisines.data.length === 0;
+  const health = useQuery(noCuisines ? "health" : null, api.health);
+  const menuEmpty = noCuisines && health.data?.dishes === 0;
+
   const openRestaurant = (id) => setRestaurantId(id);
   const list = mode === "dishes" ? dishes : restaurants;
   const count = list.data?.length ?? 0;
@@ -117,6 +121,19 @@ export default function BrowsePage({ user, onEditRules, onAskGenie }) {
           </div>
 
           {list.error && <div className="notice notice-error" role="alert">{list.error.message}</div>}
+
+          {menuEmpty && (
+            <div className="notice notice-warn" role="alert">
+              The menu isn&rsquo;t loaded in the database yet. Restart the backend (it loads the restaurants and
+              dishes on start), or run <code>python -m app.db.seed</code> in the backend folder.
+            </div>
+          )}
+          {noCuisines && !menuEmpty && health.data && (
+            <div className="notice notice-warn" role="status">
+              No restaurants serve {user.city || "this city"} yet. Twiggy delivers in Bengaluru, Mumbai, Delhi,
+              Hyderabad, Chennai and Pune. You can change your city under Edit.
+            </div>
+          )}
 
           {count === 0 && !list.loading && !list.error && (
             <div className="empty">

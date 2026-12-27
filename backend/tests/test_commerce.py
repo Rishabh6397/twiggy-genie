@@ -289,3 +289,8 @@ def test_orders_are_private(client, make_user):
 def test_endpoints_require_login(client):
     for method, path in [("get", "/api/cart"), ("get", "/api/dishes"), ("post", "/api/orders/preview"), ("get", "/api/orders")]:
         assert getattr(client, method)(path).status_code == 401
+
+
+def test_health_reports_how_much_menu_is_loaded(client):
+    body = client.get("/health").json()
+    assert body == {"status": "ok", "restaurants": 5, "dishes": 11}

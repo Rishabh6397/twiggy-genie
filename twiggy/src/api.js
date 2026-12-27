@@ -107,5 +107,7 @@ export const api = {
   orders: () => request("/api/orders"),
   cancelOrder: (id) => request(`/api/orders/${id}/cancel`, { method: "POST" }),
 
-  genie: (message) => request("/api/genie/chat", { method: "POST", body: { message } }),
+  genie: (message, lastDishIds = []) =>
+    request("/api/genie/chat", { method: "POST", body: { message, last_dish_ids: lastDishIds } }),
+  health: () => request("/health"),
 };

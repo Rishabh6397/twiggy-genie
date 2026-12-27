@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
-import { allergenLabel, dietInfo } from "../constants.js";
+import { useCart } from "../cart/useCart.js";
+import { allergenLabel, cuisineLook, dietInfo } from "../constants.js";
 import { firstName, formatINR, listToSentence } from "../format.js";
+import DishImage from "./DishImage.jsx";
 import { CheckIcon, SendIcon, SparkIcon } from "./Icons.jsx";
 import QtyControl from "./QtyControl.jsx";
 import Spice from "./Spice.jsx";
@@ -24,6 +26,9 @@ function greeting(user) {
 function GenieDish({ dish }) {
   return (
     <li className="gdish">
+      <span className="gthumb">
+        <DishImage name={dish.name} id={dish.id} emoji={cuisineLook(dish.restaurant.cuisine).emoji} size={120} />
+      </span>
       <VegMark type={dish.veg_type === "nonveg" ? "nonveg" : dish.veg_type === "egg" ? "egg" : "veg"} size={14} />
       <span className="gdish-info">
         <span className="gdish-name">{dish.name}</span>
@@ -40,6 +45,7 @@ function GenieDish({ dish }) {
 }
 
 export default function GeniePanel({ user, hidden, onOpenCart }) {
+  const { refresh } = useCart();
   const [messages, setMessages] = useState(() => [{ id: 0, role: "genie", text: greeting(user), suggestions: STARTERS }]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,7 +67,10 @@ export default function GeniePanel({ user, hidden, onOpenCart }) {
     if (inputRef.current) inputRef.current.style.height = "auto";
     setBusy(true);
     try {
-      const out = await api.genie(clean);
+      // Tell Genie which dishes were on screen, so "add the first one" has a meaning.
+      const lastShown = [...messages].reverse().find((m) => m.dishes?.length)?.dishes ?? [];
+      const out = await api.genie(clean, lastShown.map((d) => d.id));
+      if (out.cart_changed) await refresh();
       setMessages((m) => [
         ...m,
         { id: nextId.current++, role: "genie", text: out.reply, dishes: out.dishes, rules: out.rules, suggestions: out.suggestions, action: out.action },

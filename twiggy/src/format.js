@@ -6,7 +6,10 @@ const inr = new Intl.NumberFormat("en-IN", {
 
 export const formatINR = (n) => inr.format(n);
 
-export const firstName = (name) => (name || "").trim().split(/\s+/)[0] || "there";
+export const firstName = (name) => {
+  const first = (name || "").trim().split(/\s+/)[0];
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) : "there";
+};
 
 export const initials = (name, email) => {
   const parts = (name || "").trim().split(/\s+/).filter(Boolean);

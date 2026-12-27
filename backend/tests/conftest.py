@@ -3,6 +3,7 @@ import os
 # Tests must never touch the real database: env vars beat the .env file.
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["JWT_SECRET"] = "test-secret-test-secret-test-secret-1234"
+os.environ["AUTO_SEED"] = "false"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -10,6 +11,7 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from app.db import database  # noqa: E402
 from app.db.database import Base, get_db  # noqa: E402
 from app.db.models import Dish, Restaurant  # noqa: E402
 from app.main import app  # noqa: E402
@@ -69,8 +71,9 @@ def db_session_factory():
 
 
 @pytest.fixture()
-def client(db_session_factory):
+def client(db_session_factory, monkeypatch):
     Session = db_session_factory
+    monkeypatch.setattr(database, "SessionLocal", Session)  # MCP tools open their own sessions
 
     def override_get_db():
         db = Session()
@@ -96,3 +99,23 @@ def make_user(client):
         return headers
 
     return _make
+
+
+@pytest.fixture()
+def mcp(client):
+    """Talk to /mcp with raw JSON-RPC. Runs the app lifespan so the MCP transport is up."""
+    with TestClient(app) as c:
+
+        def call(token, method, params=None, id=1):
+            headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            return c.post("/mcp", json={"jsonrpc": "2.0", "id": id, "method": method, "params": params or {}}, headers=headers)
+
+        def tool(token, name, **arguments):
+            r = call(token, "tools/call", {"name": name, "arguments": arguments})
+            assert r.status_code == 200, r.text
+            return r.json()["result"]
+
+        call.tool = tool
+        yield call

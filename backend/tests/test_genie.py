@@ -78,3 +78,75 @@ def test_related_but_blocked_dishes_are_explained(client, make_user):
     out = chat(client, h, "chicken curry")  # chicken dishes exist, none are vegetarian
     assert out["dishes"] == []
     assert "don't match your diet" in out["reply"]
+
+
+def lines(client, h):
+    return client.get("/api/cart", headers=h).json()["items"]
+
+
+def test_add_the_first_one_uses_the_previous_results(client, make_user):
+    h = make_user(diet="veg")
+    shown = chat(client, h, "do you have dosa?")["dishes"]
+    r = client.post("/api/genie/chat", json={"message": "add the first one", "last_dish_ids": [d["id"] for d in shown]}, headers=h).json()
+    assert r["cart_changed"] is True and "Masala Dosa" in r["reply"]
+    assert [i["dish_id"] for i in lines(client, h)] == [shown[0]["id"]]
+
+
+def test_add_the_first_one_without_context_asks_which(client, make_user):
+    out = chat(client, make_user(), "add the first one")
+    assert out["intent"] == "clarify" and out["cart_changed"] is False
+
+
+def test_add_by_name_adds_when_there_is_one_match_and_asks_when_there_are_several(client, make_user):
+    h = make_user(diet="veg")
+    out = chat(client, h, "add masala dosa to my cart")
+    assert out["cart_changed"] is True and lines(client, h)[0]["name"] == "Masala Dosa"
+    h2 = make_user(diet="nonveg")
+    out = chat(client, h2, "add something spicy")
+    assert out["cart_changed"] is False and "Which one" in out["reply"]
+
+
+def test_chat_add_cannot_bypass_the_rules(client, make_user):
+    h = make_user(diet="veg", allergens=["peanut"])
+    r = client.post("/api/genie/chat", json={"message": "add the first one", "last_dish_ids": ["D0002"]}, headers=h).json()
+    assert r["cart_changed"] is False and lines(client, h) == []
+    assert "can't be added" in r["reply"]
+
+
+def test_make_it_two_changes_the_only_item(client, make_user):
+    h = make_user(diet="veg")
+    chat(client, h, "add masala dosa")
+    out = chat(client, h, "make it two")
+    assert out["cart_changed"] is True and lines(client, h)[0]["qty"] == 2
+    chat(client, h, "double it")
+    assert lines(client, h)[0]["qty"] == 4
+
+
+def test_make_it_two_with_two_items_asks_which(client, make_user):
+    h = make_user(diet="veg")
+    client.post("/api/cart/items", json={"dish_id": "D0001", "qty": 1}, headers=h)
+    client.post("/api/cart/items", json={"dish_id": "D0005", "qty": 1}, headers=h)
+    out = chat(client, h, "make it two")
+    assert out["intent"] == "clarify" and out["cart_changed"] is False
+
+
+def test_clear_cart(client, make_user):
+    h = make_user()
+    client.post("/api/cart/items", json={"dish_id": "D0001", "qty": 2}, headers=h)
+    assert chat(client, h, "clear my cart")["cart_changed"] is True
+    assert lines(client, h) == []
+
+
+def test_when_the_city_has_no_such_cuisine_it_says_what_it_does_have(client, make_user):
+    out = chat(client, make_user(city="Mumbai"), "do you have dosa?")
+    assert "Mumbai has Biryani" in out["reply"] and out["suggestions"] == ["Show me biryani"]
+
+
+def test_empty_menu_is_called_out_not_blamed_on_the_user(client, make_user, db_session_factory):
+    from app.db.models import CartItem, Dish
+    h = make_user()
+    with db_session_factory() as s:
+        s.query(CartItem).delete()
+        s.query(Dish).delete()
+        s.commit()
+    assert "menu isn't loaded" in chat(client, h, "anything spicy").get("reply")
