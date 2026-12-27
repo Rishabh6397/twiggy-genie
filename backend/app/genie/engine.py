@@ -11,13 +11,13 @@ same guardrails, because the rules live in app.guardrails and app.commerce.
 """
 import re
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.commerce import service
 from app.commerce.geo import normalise_city
 from app.config import settings
-from app.db.models import Restaurant, User
+from app.db.models import Dish, Restaurant, User
 from app.guardrails.rules import DIET_LABEL, KNOWN_ALLERGENS, normalise_allergen
 
 STOP = set("""
@@ -37,6 +37,18 @@ GREETING = re.compile(r"^\s*(hi+|hello+|hey+|hola|namaste|namaskar|yo|good (morn
 HELP = re.compile(r"what can you do|how (do|does) (this|it) work|\bhelp\b")
 CART_Q = re.compile(r"\b(my cart|in (my |the )?cart|show (my )?cart|view (my )?cart)\b")
 CHECKOUT = re.compile(r"\b(check ?out|place (my |the |this )?order|confirm (my |the |this )?order|pay now)\b")
+NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+ORDINALS = {"first": 0, "1st": 0, "1": 0, "second": 1, "2nd": 1, "2": 1, "third": 2, "3rd": 2, "3": 2, "last": -1}
+CLEAR_CART = re.compile(r"\b(clear|empty|reset)\b.*\bcart\b|\bremove (everything|all)\b.*\bcart\b")
+ADD_REF = re.compile(
+    r"^\s*(?:please\s+)?(?:add|get|take)\s+(?:the\s+)?(first|second|third|last|1st|2nd|3rd|\d)(?:\s+one)?"
+    r"(?:\s+to\s+(?:my\s+|the\s+)?cart)?\s*[.!]?\s*$"
+)
+MAKE_N = re.compile(
+    r"^\s*(?:make|change|set)\s+(?:it|that|this)(?:\s+to)?\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b"
+)
+DOUBLE = re.compile(r"^\s*double\s+(?:it|that)\b")
+ADD_DISH = re.compile(r"^\s*(?:please\s+)?(?:add|put)\s+(.+?)(?:\s+to\s+(?:my\s+|the\s+)?cart)?\s*[.!]?\s*$")
 AMBIGUOUS_EDIT = re.compile(r"^\s*(make it|make that|change it to|double it|one more|another|add one more)\b")
 TIME_RE = re.compile(r"(\d{1,3})\s*(?:min|mins|minute|minutes)\b")
 PRICE_RES = [
@@ -184,8 +196,13 @@ def _reasons(blocked: list[dict]) -> str:
     return " and ".join(parts)
 
 
-def _reply(text: str, *, intent: str, dishes=None, chips=None, suggestions=None, action=None) -> dict:
+def _join(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _reply(text: str, *, intent: str, dishes=None, chips=None, suggestions=None, action=None, cart_changed=False) -> dict:
     return {
+        "cart_changed": cart_changed,
         "reply": text,
         "intent": intent,
         "dishes": dishes or [],
@@ -195,7 +212,7 @@ def _reply(text: str, *, intent: str, dishes=None, chips=None, suggestions=None,
     }
 
 
-def respond(db: Session, user: User, message: str) -> dict:
+def respond(db: Session, user: User, message: str, last_dish_ids=()) -> dict:
     text = message.strip()
     low = text.lower()
     first = (user.name or "").split(" ")[0] or "there"
@@ -213,7 +230,37 @@ def respond(db: Session, user: User, message: str) -> dict:
             "review your cart. I never place an order without your confirmation.",
             intent="help", suggestions=STARTERS,
         )
-    if CART_Q.search(low):
+    if CLEAR_CART.search(low):
+        service.clear_cart(db, user)
+        return _reply("Done, your cart is empty again. What would you like instead?", intent="cart", cart_changed=True, suggestions=STARTERS)
+
+    ref = ADD_REF.match(low)
+    if ref:
+        ids = list(last_dish_ids)
+        if not ids:
+            return _reply("Which dish? Ask me for something first, then say \"add the first one\".", intent="clarify", suggestions=STARTERS)
+        idx = ORDINALS[ref.group(1)]
+        if idx >= len(ids) or idx < -len(ids):
+            return _reply(f"I only showed {len(ids)} dish{'es' if len(ids) != 1 else ''}. Which one do you want?", intent="clarify")
+        return _add_reply(db, user, ids[idx])
+
+    mk = MAKE_N.match(low)
+    if mk or DOUBLE.match(low):
+        cart = service.view_cart(db, user)
+        if len(cart["items"]) == 1:
+            line = cart["items"][0]
+            n = (NUMBER_WORDS.get(mk.group(1)) or int(mk.group(1))) if mk else line["qty"] * 2
+            if n >= 1:
+                try:
+                    cart = service.set_quantity(db, user, line["dish_id"], n)
+                except service.CommerceError as e:
+                    return _reply(e.message, intent="cart")
+                return _reply(
+                    f"Done: {n} × {line['name']}. Your total is now {_money(cart['total'])} with delivery.",
+                    intent="cart", cart_changed=True, action="open_cart",
+                )
+
+    if CART_Q.search(low) and not ADD_DISH.match(low):
         cart = service.view_cart(db, user)
         if not cart["items"]:
             return _reply("Your cart is empty. Tell me what you feel like eating.", intent="cart", suggestions=STARTERS)
@@ -239,6 +286,18 @@ def respond(db: Session, user: User, message: str) -> dict:
         return _reply(which, intent="clarify", action="open_cart" if cart["items"] else None)
 
     # --- search ------------------------------------------------------------
+    if not db.scalar(select(func.count()).select_from(Dish)):
+        return _reply(
+            "The menu isn't loaded yet, so I have nothing to search. Restart the backend (it loads the "
+            "restaurants and dishes on start), or run: python -m app.db.seed",
+            intent="clarify",
+        )
+
+    add_match = ADD_DISH.match(low)
+    add_intent = bool(add_match)
+    if add_match:
+        text = add_match.group(1)
+
     scope = service.Ctx(user)
     stmt = select(Restaurant.id, Restaurant.name)
     if scope.city:
@@ -273,6 +332,14 @@ def respond(db: Session, user: User, message: str) -> dict:
     if found:
         where = f" at {f['restaurant_name']}" if f.get("restaurant_name") else ""
         total_hits = len(service.search_dishes(db, user, match="all", limit=1000, **args))
+        if add_intent:
+            if total_hits == 1:
+                return _add_reply(db, user, found[0]["id"], f.get("qty") or 1)
+            for_what = f" for {wanted}" if f["terms"] else ""
+            return _reply(
+                f"I found {total_hits} dishes{for_what}. Which one should I add?",
+                intent="search", dishes=found, chips=chips,
+            )
         if ghost and not f["terms"]:
             reply = f"I can't find a restaurant called {ghost} in {user.city or 'your area'}. Here are the top rated dishes near you instead, all within your rules."
             return _reply(reply, intent="search", dishes=found, chips=chips)
@@ -323,7 +390,8 @@ def _explain_no_match(db, user, f, args, wanted, has_constraint, chips) -> dict:
         ]
 
     if blocked:
-        reply = f"{prefix}{wanted.capitalize()} is on the menu, but I can't offer it: those dishes {_reasons(blocked)}."
+        subject = f"{wanted.capitalize()} is on the menu, but I can't offer it" if f["terms"] else "Dishes like that exist, but I can't offer them"
+        reply = f"{prefix}{subject}: those dishes {_reasons(blocked)}."
         dishes = partial
         if partial:
             reply += " Here are the closest options that do fit your rules."
@@ -356,8 +424,32 @@ def _explain_no_match(db, user, f, args, wanted, has_constraint, chips) -> dict:
     else:
         reply = f"{prefix}I couldn't find {wanted} on Twiggy in {city}."
         dishes = []
+        available = [c["cuisine"] for c in service.cuisines(db, user)]
+        if available:
+            reply += f" {user.city or 'Your area'} has {_join(available)}."
+            return _reply(reply, intent="search", chips=chips, suggestions=[f"Show me {c.lower()}" for c in available[:4]])
 
     if ghost and top_picks and not dishes:
         reply += " Here are the top rated dishes near you instead."
         dishes = top_picks
     return _reply(reply, intent="search", dishes=dishes, chips=chips, suggestions=[] if dishes else STARTERS)
+
+
+def _add_reply(db: Session, user: User, dish_id: str, qty: int = 1) -> dict:
+    """Put a dish in the cart. The cart rules (diet, allergens, closed, one restaurant) still apply."""
+    try:
+        cart = service.add_to_cart(db, user, dish_id, qty)
+    except service.CommerceError as e:
+        if e.code == "different_restaurant":
+            return _reply(
+                f"{e.message} Use the Add button on the dish to start a new cart.",
+                intent="cart", action="open_cart",
+            )
+        return _reply(e.message, intent="cart")
+    line = next(i for i in cart["items"] if i["dish_id"] == dish_id)
+    return _reply(
+        f"Added {qty if qty > 1 else ''}{' × ' if qty > 1 else ''}{line['name']} to your cart. You now have "
+        f"{cart['item_count']} item{'s' if cart['item_count'] != 1 else ''}, {_money(cart['total'])} with delivery. "
+        "Want anything else, or shall we review the order?",
+        intent="added", cart_changed=True, action="open_cart",
+    )

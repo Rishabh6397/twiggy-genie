@@ -31,6 +31,22 @@ def upsert(db, model, rows, chunk=500):
     db.commit()
 
 
+def ensure_menu_loaded() -> bool:
+    """Seed the menu if the database has less than the dataset. Returns True if it loaded anything."""
+    if not (DATA_DIR / "restaurants.json").exists():
+        return False
+    restaurants = json.loads((DATA_DIR / "restaurants.json").read_text(encoding="utf-8"))
+    dishes = json.loads((DATA_DIR / "dishes.json").read_text(encoding="utf-8"))
+    with SessionLocal() as db:
+        have_r = db.scalar(select(func.count()).select_from(Restaurant)) or 0
+        have_d = db.scalar(select(func.count()).select_from(Dish)) or 0
+        if have_r >= len(restaurants) and have_d >= len(dishes):
+            return False
+        upsert(db, Restaurant, restaurants)
+        upsert(db, Dish, dishes)
+    return True
+
+
 def main():
     Base.metadata.create_all(bind=engine)
 

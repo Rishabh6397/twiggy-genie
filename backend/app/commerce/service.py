@@ -169,6 +169,7 @@ def search_dishes(
     max_spice: int | None = None,
     max_eta: int | None = None,
     min_rating: float | None = None,
+    min_restaurant_rating: float | None = None,
     open_only: bool = True,
     sort: str = "relevance",
     limit: int = 40,
@@ -193,6 +194,8 @@ def search_dishes(
         stmt = stmt.where(Dish.spice_level <= max_spice)
     if min_rating is not None:
         stmt = stmt.where(Dish.rating >= min_rating)
+    if min_restaurant_rating is not None:
+        stmt = stmt.where(Restaurant.rating >= min_restaurant_rating)
 
     tokens = terms if terms is not None else _tokens(q)
     results = []
@@ -631,3 +634,20 @@ def cancel_order(db: Session, user: User, order_id: int) -> dict:
     order.cancelled_at = now
     db.commit()
     return order_out(order, now)
+
+
+def usuals(db: Session, user: User, limit: int = 3) -> list[dict]:
+    """The dishes this user orders most often (from delivered or in-progress orders), for 'my usual'."""
+    orders = db.scalars(
+        select(Order).where(Order.user_id == user.id, Order.status != "CANCELLED").order_by(Order.id.desc()).limit(30)
+    ).all()
+    counts: dict[tuple, dict] = {}
+    for o in orders:
+        for item in o.items:
+            key = (o.restaurant_id, item["dish_id"])
+            row = counts.setdefault(key, {
+                "restaurant_id": o.restaurant_id, "restaurant_name": o.restaurant_name,
+                "dish_id": item["dish_id"], "dish_name": item["name"], "times": 0, "usual_qty": item["qty"],
+            })
+            row["times"] += 1
+    return sorted(counts.values(), key=lambda r: -r["times"])[:limit]
