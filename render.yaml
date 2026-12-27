@@ -1,0 +1,22 @@
+# Render Blueprint: New + > Blueprint, pick this repo. Or create the service by hand (see DEPLOY.md).
+services:
+  - type: web
+    name: twiggy-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL        # Neon connection string, starting with postgresql+psycopg://
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS        # your Vercel URL, e.g. https://twiggy.vercel.app
+        sync: false
+      - key: LLM_API_KEY         # Gemini key from aistudio.google.com (optional)
+        sync: false
+      - key: LLM_MODEL
+        value: gemini-3.8-flash
+      - key: SIM_TIME_SCALE
+        value: "0.1"
